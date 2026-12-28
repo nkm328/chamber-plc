@@ -5,12 +5,17 @@
 #include <Adafruit_BME680.h>
 #include <INA226.h>
 
-#include "pins_f411.h"
+#include "pins_f401re.h"
 #include "plc_fsm.h"
 #include "modbus_rtu.h"
 
 #ifndef PLC_RELAY_ACTIVE_LOW
 #define PLC_RELAY_ACTIVE_LOW 1
+#endif
+
+// RS-485 transceiver is optional; Modbus RTU always runs on the ST-LINK VCP (Serial).
+#ifndef PLC_ENABLE_RS485
+#define PLC_ENABLE_RS485 0
 #endif
 
 namespace {
@@ -28,7 +33,9 @@ INA226 g_ina(0x40);
 bool g_bme_ready = false;
 bool g_ina_ready = false;
 
+#if PLC_ENABLE_RS485
 HardwareSerial SerialRS485(PIN_RS485_RX, PIN_RS485_TX);
+#endif
 
 struct SharedSensors {
     int16_t  temp_x10  = 250;
@@ -64,7 +71,7 @@ void task_plc_scan(void*) {
     for (;;) {
         plc::RawInputs raw{};
         raw.estop_nc_open     = (digitalRead(PIN_DI_ESTOP_NC)  == HIGH);
-        raw.door_open         = (digitalRead(PIN_DI_DOOR_SW)   == HIGH);
+        raw.door_open         = false; // Door switch not installed
         raw.reset_btn_pressed = (digitalRead(PIN_DI_RESET_BTN) == LOW);
 
         if (xSemaphoreTake(g_plc_mutex, pdMS_TO_TICKS(20)) == pdTRUE) {
@@ -79,7 +86,7 @@ void task_plc_scan(void*) {
             xSemaphoreGive(g_plc_mutex);
         }
 
-        // 1Hz status heartbeat LED on PC13
+        // 1Hz status heartbeat LED (LD2 / PA5)
         if (++hb_div >= 5) {
             hb_div = 0;
             digitalWrite(PIN_STATUS_LED, !digitalRead(PIN_STATUS_LED));
@@ -129,7 +136,7 @@ void task_sensors(void*) {
     }
 }
 
-// FreeRTOS Task 3: Modbus RTU Slave on RS-485 (USART1) and USB CDC (Serial)
+// FreeRTOS Task 3: Modbus RTU Slave on ST-LINK VCP (Serial = USART2) and optional RS-485 (USART1)
 void process_modbus_stream(Stream& io, bool rs485_dir_ctrl) {
     static uint8_t rx_buf[64];
     static uint8_t tx_buf[64];
@@ -169,9 +176,11 @@ void process_modbus_stream(Stream& io, bool rs485_dir_ctrl) {
 
 void task_modbus(void*) {
     for (;;) {
+#if PLC_ENABLE_RS485
         if (SerialRS485.available() > 0) {
             process_modbus_stream(SerialRS485, true);
         }
+#endif
         if (Serial.available() > 0) {
             process_modbus_stream(Serial, false);
         }
@@ -183,7 +192,6 @@ void task_modbus(void*) {
 
 void setup() {
     pinMode(PIN_DI_ESTOP_NC,  INPUT_PULLUP);
-    pinMode(PIN_DI_DOOR_SW,   INPUT_PULLUP);
     pinMode(PIN_DI_RESET_BTN, INPUT_PULLUP);
 
     pinMode(PIN_DO_RLY_LED,      OUTPUT);
@@ -191,18 +199,23 @@ void setup() {
     pinMode(PIN_DO_RLY_ALARM,    OUTPUT);
     pinMode(PIN_DO_RLY_EXH_HIGH, OUTPUT);
     pinMode(PIN_PWM_EXHAUST,     OUTPUT);
-    pinMode(PIN_RS485_DE,        OUTPUT);
     pinMode(PIN_STATUS_LED,      OUTPUT);
 
     // Safe default state before scheduler starts
     apply_outputs(plc::Outputs{});
+    digitalWrite(PIN_STATUS_LED, LOW);
+
+#if PLC_ENABLE_RS485
+    pinMode(PIN_RS485_DE, OUTPUT);
     digitalWrite(PIN_RS485_DE, LOW);
-    digitalWrite(PIN_STATUS_LED, HIGH);
+#endif
 
     analogWriteFrequency(25000); // 25kHz ultrasonic PWM for optional MOSFET control
 
-    Serial.begin(115200);
+    Serial.begin(115200);  // ST-LINK Virtual COM Port (USART2, PA2/PA3)
+#if PLC_ENABLE_RS485
     SerialRS485.begin(115200);
+#endif
 
     Wire.setSCL(PIN_I2C_SCL);
     Wire.setSDA(PIN_I2C_SDA);
