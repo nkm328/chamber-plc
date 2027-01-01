@@ -50,7 +50,6 @@ from .modbus_rtu import (
     SerialModbusMaster,
 )
 from .simulator import ChamberPlcSimulator
-from .tapo_cutoff import TapoSafetyCutoff
 
 
 STYLE_SHEET = """
@@ -139,20 +138,20 @@ QHeaderView::section {
 
 
 class TrendChartWidget(QFrame):
-    """Lightweight real-time dual-series chart (Temperature C & VOC Index)."""
+    """Lightweight real-time dual-series chart (Temperature C & Relative Humidity %)."""
 
     def __init__(self, max_points: int = 120) -> None:
         super().__init__()
         self.setProperty("card", True)
         self.setMinimumHeight(185)
         self._temps: Deque[float] = deque(maxlen=max_points)
-        self._vocs: Deque[int] = deque(maxlen=max_points)
-        self.overtemp_c: float = 55.0
-        self.target_c: float = 40.0
+        self._humids: Deque[float] = deque(maxlen=max_points)
+        self.overtemp_c: float = 50.0
+        self.target_c: float = 35.0
 
-    def push(self, temp_c: float, voc: int) -> None:
+    def push(self, temp_c: float, humid_rh: float) -> None:
         self._temps.append(temp_c)
-        self._vocs.append(voc)
+        self._humids.append(humid_rh)
         self.update()
 
     def paintEvent(self, event) -> None:  # noqa: N802
@@ -175,17 +174,17 @@ class TrendChartWidget(QFrame):
             y = r.top() + int(r.height() * i / 4)
             p.drawText(6, y + 4, f"{val}°C")
 
-        # Right Y-axis labels (VOC 0..400)
-        for i, val in enumerate((400, 300, 200, 100, 0)):
+        # Right Y-axis labels (RH 0..100 %)
+        for i, val in enumerate((100, 75, 50, 25, 0)):
             y = r.top() + int(r.height() * i / 4)
-            p.drawText(r.right() + 6, y + 4, f"{val}")
+            p.drawText(r.right() + 6, y + 4, f"{val}%")
 
         def y_for_temp(t: float) -> float:
             ratio = (max(t_min, min(t_max, t)) - t_min) / (t_max - t_min)
             return r.bottom() - ratio * r.height()
 
-        def y_for_voc(v: float) -> float:
-            ratio = max(0.0, min(400.0, v)) / 400.0
+        def y_for_humid(h: float) -> float:
+            ratio = max(0.0, min(100.0, h)) / 100.0
             return r.bottom() - ratio * r.height()
 
         # Overtemp dashed line
@@ -203,7 +202,7 @@ class TrendChartWidget(QFrame):
         p.setPen(QColor("#fb923c"))
         p.drawText(r.left(), 15, "━━ 온도 (°C)")
         p.setPen(QColor("#34d399"))
-        p.drawText(r.left() + 92, 15, "━━ VOC 지수")
+        p.drawText(r.left() + 92, 15, "━━ 습도 (%RH)")
 
         n = len(self._temps)
         if n < 2:
@@ -212,14 +211,14 @@ class TrendChartWidget(QFrame):
         step_x = r.width() / max(1, (self._temps.maxlen or 120) - 1)
         x_start = r.right() - step_x * (n - 1)
 
-        # VOC path
-        voc_path = QPainterPath()
-        for idx, v in enumerate(self._vocs):
+        # Humidity path
+        humid_path = QPainterPath()
+        for idx, h in enumerate(self._humids):
             x = x_start + idx * step_x
-            y = y_for_voc(v)
-            voc_path.moveTo(x, y) if idx == 0 else voc_path.lineTo(x, y)
+            y = y_for_humid(h)
+            humid_path.moveTo(x, y) if idx == 0 else humid_path.lineTo(x, y)
         p.setPen(QPen(QColor("#34d399"), 1.8))
-        p.drawPath(voc_path)
+        p.drawPath(humid_path)
 
         # Temp path
         temp_path = QPainterPath()
@@ -273,12 +272,11 @@ class IndicatorBadge(QLabel):
 class ChamberHmiWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("A1 Chamber PLC-HMI · STM32F411 / Modbus RTU SCADA")
+        self.setWindowTitle("A1 Chamber PLC-HMI · NUCLEO-F401RE / Modbus RTU SCADA")
         self.resize(1120, 740)
 
         self.sim = ChamberPlcSimulator()
         self.serial_master: Optional[SerialModbusMaster] = None
-        self.tapo = TapoSafetyCutoff(dry_run=True)
         self.alarm_rows: List[Tuple[str, str, str, str]] = []
         self._last_state: Optional[PlcState] = None
         self._last_fault: FaultMask = FaultMask.NONE
@@ -312,11 +310,6 @@ class ChamberHmiWindow(QMainWindow):
             "background:#1e293b; color:#e2e8f0; border-radius:7px; padding:7px 14px; font-size:14px; font-weight:800;"
         )
 
-        self.ac_badge = QLabel("AC 220V (Tapo P110): ON")
-        self.ac_badge.setStyleSheet(
-            "background:#14532d; color:#bbf7d0; border-radius:7px; padding:6px 12px; font-weight:700;"
-        )
-
         self.port_combo = QComboBox()
         self.port_combo.addItem("시뮬레이터 (내장 PLC)")
         self._refresh_ports()
@@ -329,7 +322,6 @@ class ChamberHmiWindow(QMainWindow):
         self.btn_reset_fault.clicked.connect(self._send_reset)
 
         top.addWidget(self.state_badge)
-        top.addWidget(self.ac_badge)
         top.addStretch(1)
         top.addWidget(QLabel("연결:"))
         top.addWidget(self.port_combo)
@@ -346,11 +338,10 @@ class ChamberHmiWindow(QMainWindow):
 
         # KPI Grid
         kpi_row = QHBoxLayout()
-        self.kpi_temp = KpiCard("챔버 온도 (AHT20)", "목표 40.0°C / 차단 55.0°C", "#fb923c")
+        self.kpi_temp = KpiCard("챔버 온도 (AHT20)", "고속 배기 35.0°C / 차단 50.0°C", "#fb923c")
         self.kpi_humid = KpiCard("상대 습도", "%RH", "#38bdf8")
-        self.kpi_voc = KpiCard("VOC 공기질 지수", "기준 180 초과 시 12V 배기", "#34d399")
         self.kpi_curr = KpiCard("팬 회로 전류 (INA226)", "과전류 차단 700mA", "#c084fc")
-        for card in (self.kpi_temp, self.kpi_humid, self.kpi_voc, self.kpi_curr):
+        for card in (self.kpi_temp, self.kpi_humid, self.kpi_curr):
             kpi_row.addWidget(card)
         left.addLayout(kpi_row)
 
@@ -407,14 +398,14 @@ class ChamberHmiWindow(QMainWindow):
         self.sp_target = QDoubleSpinBox()
         self.sp_target.setRange(25.0, 50.0)
         self.sp_target.setSingleStep(1.0)
-        self.sp_target.setValue(40.0)
+        self.sp_target.setValue(35.0)
         self.sp_target.setSuffix(" °C")
         self.sp_target.valueChanged.connect(self._on_setpoint_changed)
 
         self.sp_overtemp = QDoubleSpinBox()
         self.sp_overtemp.setRange(45.0, 68.0)
         self.sp_overtemp.setSingleStep(1.0)
-        self.sp_overtemp.setValue(55.0)
+        self.sp_overtemp.setValue(50.0)
         self.sp_overtemp.setSuffix(" °C")
         self.sp_overtemp.valueChanged.connect(self._on_setpoint_changed)
 
@@ -444,7 +435,7 @@ class ChamberHmiWindow(QMainWindow):
         # Simulator Fault Injection panel
         self.sim_box = QGroupBox("시뮬레이터 현장 조건 / 고장 주입 (테스트용)")
         sim_lay = QVBoxLayout(self.sim_box)
-        self.chk_sim_heat = QCheckBox("A1 프린터 가열 시뮬레이션 (온도·VOC 상승)")
+        self.chk_sim_heat = QCheckBox("A1 프린터 가열 시뮬레이션 (온도 상승)")
         self.chk_sim_estop = QCheckBox("E-STOP 비상정지 (B접점 NC 개방)")
         self.chk_sim_sensor = QCheckBox("I2C 센서 단선 주입 (AHT20)")
         self.chk_sim_oc = QCheckBox("팬 회로 과전류 주입 (810mA)")
@@ -546,9 +537,6 @@ class ChamberHmiWindow(QMainWindow):
 
     def _send_reset(self) -> None:
         self._write_coil(COIL_CMD_RESET, True)
-        if not self.tapo.ac_power_on:
-            self.tapo.restore_power()
-            self._log_event("INFO", "AC 복구", "Tapo P110 AC 220V 전원 복구 준비 완료")
 
     def _on_setpoint_changed(self) -> None:
         t_x10 = int(round(self.sp_target.value() * 10))
@@ -626,9 +614,8 @@ class ChamberHmiWindow(QMainWindow):
         # KPI cards
         self.kpi_temp.set_value(f"{t.temp_c:.1f} °C")
         self.kpi_humid.set_value(f"{t.humid_rh:.1f} %")
-        self.kpi_voc.set_value(f"{t.voc_index}")
         self.kpi_curr.set_value(f"{t.curr_ma} mA")
-        self.chart.push(t.temp_c, t.voc_index)
+        self.chart.push(t.temp_c, t.humid_rh)
 
         # I/O indicators
         self.ind_ch1.set_state(t.ch1_led, "#ca8a04")
@@ -639,7 +626,7 @@ class ChamberHmiWindow(QMainWindow):
 
         self.purge_lbl.setText(f"환기 잔여: {t.purge_rem_s}s | 배기 듀티: {t.exh_pwm_pct}%")
 
-        # State / Fault transition logging & AC 220V safety cutoff
+        # State / Fault transition logging
         if self._last_state is not None and t.state != self._last_state:
             lvl = "FAULT" if t.state == PlcState.FAULT else "INFO"
             self._log_event(lvl, "상태 전이", f"{self._last_state.name} → {t.state.name}")
@@ -649,20 +636,7 @@ class ChamberHmiWindow(QMainWindow):
         if new_faults:
             desc = ", ".join(new_faults.describe())
             self._log_event("FAULT", "인터록 트립", desc)
-            ev = self.tapo.emergency_cutoff(desc)
-            self._log_event("FAULT", "AC 220V 차단", ev.note)
         self._last_fault = t.fault_mask
-
-        if self.tapo.ac_power_on:
-            self.ac_badge.setText("AC 220V (Tapo P110): ON")
-            self.ac_badge.setStyleSheet(
-                "background:#14532d; color:#bbf7d0; border-radius:7px; padding:6px 12px; font-weight:700;"
-            )
-        else:
-            self.ac_badge.setText("AC 220V (Tapo P110): CUTOFF")
-            self.ac_badge.setStyleSheet(
-                "background:#7f1d1d; color:#fecaca; border-radius:7px; padding:6px 12px; font-weight:800;"
-            )
 
 
 def main() -> int:

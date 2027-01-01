@@ -41,10 +41,13 @@ struct Outputs {
 };
 
 struct Config {
-    int16_t  auto_start_temp_x10 = 300;  // 30.0C auto-enter RUN_AUTO
-    int16_t  target_temp_x10     = 400;  // 40.0C high-speed exhaust threshold
-    int16_t  temp_hyst_x10       = 20;   // 2.0C hysteresis
-    int16_t  overtemp_lim_x10    = 550;  // 55.0C FAULT cutoff
+    // Chamber temperature hold (A1 open-frame printer in an enclosure, PLA/PETG):
+    //   keep the chamber below ~35C to avoid PLA heat creep / soft parts.
+    int16_t  auto_start_temp_x10 = 300;  // 30.0C auto-enter RUN_AUTO (7.5V low-noise exhaust)
+    int16_t  target_temp_x10     = 350;  // 35.0C switch exhaust to 12V max (hold limit)
+    int16_t  temp_hyst_x10       = 20;   // 2.0C hysteresis (12V -> 7.5V at <= 33.0C)
+    int16_t  overtemp_lim_x10    = 500;  // 50.0C FAULT (emergency max exhaust + alarm)
+    uint16_t auto_stop_sec       = 300;  // auto-started run ends after 5 min at <= start - hyst (28.0C)
     uint16_t voc_lim             = 180;  // VOC high-speed threshold
     uint16_t voc_hyst            = 25;   // VOC hysteresis
     uint16_t overcurr_ma         = 700;  // 0.7A FAULT cutoff (fan branch, INA226 R100 max ~0.82A)

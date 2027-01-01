@@ -33,6 +33,13 @@ namespace {
 constexpr uint8_t  MODBUS_SLAVE_ID = 1;
 constexpr uint32_t SCAN_PERIOD_MS  = 100;  // 10Hz deterministic PLC scan cycle
 constexpr uint32_t WDT_TIMEOUT_US  = 2000000; // 2.0s Hardware Independent Watchdog
+// Sensor dead time: if the sensor task has not refreshed the shared values
+// within this window (task stuck, I2C bus lock-up, ...), the data is treated
+// as invalid -> sensor_ok=false -> FAULT_SENSOR_TIMEOUT after sensor_fail_limit scans.
+#ifndef PLC_SENSOR_DEADTIME_MS
+#define PLC_SENSOR_DEADTIME_MS 1500   // 3 sensor polls (500ms each)
+#endif
+constexpr uint32_t SENSOR_DEADTIME_MS = PLC_SENSOR_DEADTIME_MS;
 
 plc::PlcController g_plc;
 plc::ModbusRtuSlave g_modbus(MODBUS_SLAVE_ID, g_plc);
@@ -55,6 +62,7 @@ struct SharedSensors {
     uint16_t voc_index = 0;  // No VOC sensor fitted (AHT20): VOC exhaust condition never triggers
     uint16_t curr_ma   = 0;
     bool     ok        = false;
+    uint32_t stamp_ms  = 0;     // millis() of the last sensor-task update
 } g_sensors;
 
 inline void write_relay(uint8_t pin, bool on) {
@@ -133,7 +141,9 @@ void task_plc_scan(void*) {
             raw.humid_x10 = g_sensors.humid_x10;
             raw.voc_index = g_sensors.voc_index;
             raw.curr_ma   = g_sensors.curr_ma;
-            raw.sensor_ok = g_sensors.ok;
+            // Stale data (sensor task stuck, e.g. I2C bus lock-up) counts as a failure
+            raw.sensor_ok = g_sensors.ok &&
+                            (millis() - g_sensors.stamp_ms) < SENSOR_DEADTIME_MS;
 
             const plc::Snapshot snap = g_plc.tick(raw, SCAN_PERIOD_MS);
             apply_outputs(snap.outputs);
@@ -168,16 +178,20 @@ void task_sensors(void*) {
             ok = true;
         }
 
-        if (g_ina_ready) {
+        // INA226 failure is reported as a sensor fault, not as a false "fan open"
+        const bool ina_ok = g_ina_ready && g_ina.isConnected();
+        if (ina_ok) {
             const float ma = g_ina.getCurrent_mA();
             curr = (ma > 0.0f) ? static_cast<uint16_t>(ma) : 0;
         }
+        ok = ok && ina_ok;
 
         if (xSemaphoreTake(g_plc_mutex, pdMS_TO_TICKS(20)) == pdTRUE) {
             g_sensors.temp_x10  = t_x10;
             g_sensors.humid_x10 = h_x10;
             g_sensors.curr_ma   = curr;
             g_sensors.ok        = ok;
+            g_sensors.stamp_ms  = millis();
             xSemaphoreGive(g_plc_mutex);
         }
 

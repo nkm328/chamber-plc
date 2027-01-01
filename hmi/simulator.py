@@ -1,4 +1,4 @@
-"""Physics-based Chamber Thermal + VOC + PLC FSM simulator (matches firmware/lib/plc_core)."""
+"""Physics-based Chamber Thermal + PLC FSM simulator (matches firmware/lib/plc_core)."""
 
 from __future__ import annotations
 
@@ -25,12 +25,16 @@ from .modbus_rtu import (
 )
 
 
+# Mirrors firmware/lib/plc_core/plc_types.h Config defaults (not Modbus-writable)
+AUTO_START_TEMP_X10 = 300   # 30.0 C auto-enter RUN_AUTO
+TEMP_HYST_X10 = 20          # 2.0 C
+AUTO_STOP_SEC = 300         # auto-started run ends after 5 min at <= 28.0 C
+
 @dataclass
 class SimPlantState:
     ambient_c: float = 24.0
     temp_c: float = 25.0
     humid_rh: float = 46.0
-    voc_index: float = 45.0
     printer_heating: bool = False
     estop_nc_open: bool = False
     sensor_disconnected: bool = False
@@ -39,7 +43,7 @@ class SimPlantState:
 
 
 class ChamberPlcSimulator:
-    """In-process PLC FSM + Chamber thermal/VOC simulator for hardware-free HMI testing."""
+    """In-process PLC FSM + Chamber thermal simulator for hardware-free HMI testing."""
 
     def __init__(self) -> None:
         self.plant = SimPlantState()
@@ -54,8 +58,8 @@ class ChamberPlcSimulator:
             COIL_MAN_EXH_HIGH: False,
         }
         self.holding: Dict[int, int] = {
-            HOLD_TARGET_TEMP_X10: 400,    # 40.0 C
-            HOLD_OVERTEMP_LIM_X10: 550,   # 55.0 C
+            HOLD_TARGET_TEMP_X10: 350,    # 35.0 C (12V max exhaust / hold limit)
+            HOLD_OVERTEMP_LIM_X10: 500,   # 50.0 C
             HOLD_VOC_LIM: 180,
             HOLD_OVERCURR_MA: 700,
             HOLD_PURGE_SEC: 300,
@@ -65,6 +69,8 @@ class ChamberPlcSimulator:
         self.state = PlcState.IDLE
         self.latched_faults = FaultMask.NONE
         self._exh_high_latched = False
+        self._auto_started = False
+        self._cool_ms = 0
         self._sensor_fail_cnt = 0
         self._fan_low_curr_ms = 0
         self._purge_rem_ms = 0
@@ -98,20 +104,13 @@ class ChamberPlcSimulator:
         dt_ms = int(round(dt_s * 1000))
         p = self.plant
 
-        # 1. Update simulated chamber thermal & VOC physics
+        # 1. Update simulated chamber thermal physics
         heat_rate = 1.6 if p.printer_heating else 0.0  # C/s (accelerated for demo visibility)
         cooling_rate = 0.15
         if self.telemetry.ch2_fan_pwr:
             cooling_rate += 1.9 if self.telemetry.ch4_exh_high else 0.9
         p.temp_c += (heat_rate - cooling_rate * (p.temp_c - p.ambient_c) * 0.08) * dt_s
         p.temp_c = max(p.ambient_c, min(75.0, p.temp_c))
-
-        voc_gen = 16.0 if p.printer_heating else 0.0
-        voc_vent = 2.0
-        if self.telemetry.ch2_fan_pwr:
-            voc_vent += 28.0 if self.telemetry.ch4_exh_high else 12.0
-        p.voc_index += (voc_gen - voc_vent * ((p.voc_index - 35.0) / 100.0)) * dt_s
-        p.voc_index = max(35.0, min(500.0, p.voc_index))
 
         p.humid_rh = max(20.0, min(80.0, 56.0 - (p.temp_c - 20.0) * 0.45))
 
@@ -131,7 +130,7 @@ class ChamberPlcSimulator:
             active |= FaultMask.ESTOP
 
         temp_x10 = int(round(p.temp_c * 10))
-        voc_int = int(round(p.voc_index))
+        voc_int = 0  # No VOC sensor fitted (AHT20), same as firmware
 
         if p.sensor_disconnected:
             self._sensor_fail_cnt += 1
@@ -165,6 +164,8 @@ class ChamberPlcSimulator:
             if reset_req and active == FaultMask.NONE:
                 self.latched_faults = FaultMask.NONE
                 self._exh_high_latched = False
+                self._auto_started = False
+                self._cool_ms = 0
                 self._purge_rem_ms = 0
                 self.coils[COIL_AUTO_MODE] = True
                 self.state = PlcState.IDLE
@@ -189,16 +190,33 @@ class ChamberPlcSimulator:
                 self.state = PlcState.PURGE
 
             if self.state == PlcState.IDLE:
-                if self.coils[COIL_CMD_RUN] or (not p.sensor_disconnected and temp_x10 >= 300):
+                if self.coils[COIL_CMD_RUN]:
+                    self._auto_started = False  # HMI start: runs until HMI stop
+                    self._cool_ms = 0
+                    self.state = PlcState.RUN_AUTO
+                elif not p.sensor_disconnected and temp_x10 >= AUTO_START_TEMP_X10:
                     self.coils[COIL_CMD_RUN] = True
+                    self._auto_started = True   # temperature start: auto-stop allowed
+                    self._cool_ms = 0
                     self.state = PlcState.RUN_AUTO
             elif self.state == PlcState.RUN_AUTO:
                 target_t = self.holding[HOLD_TARGET_TEMP_X10]
                 voc_lim = self.holding[HOLD_VOC_LIM]
                 if temp_x10 >= target_t or voc_int >= voc_lim:
                     self._exh_high_latched = True
-                elif temp_x10 <= (target_t - 20) and voc_int <= max(0, voc_lim - 25):
+                elif temp_x10 <= (target_t - TEMP_HYST_X10) and voc_int <= max(0, voc_lim - 25):
                     self._exh_high_latched = False
+
+                # Auto-stop: temperature-started run ends after AUTO_STOP_SEC at <= start - hyst
+                if (self._auto_started and not p.sensor_disconnected
+                        and temp_x10 <= AUTO_START_TEMP_X10 - TEMP_HYST_X10):
+                    self._cool_ms += dt_ms
+                    if self._cool_ms >= AUTO_STOP_SEC * 1000:
+                        self.coils[COIL_CMD_RUN] = False
+                        self._auto_started = False
+                        self._cool_ms = 0
+                else:
+                    self._cool_ms = 0
 
                 if not self.coils[COIL_CMD_RUN]:
                     self._purge_rem_ms = self.holding[HOLD_PURGE_SEC] * 1000

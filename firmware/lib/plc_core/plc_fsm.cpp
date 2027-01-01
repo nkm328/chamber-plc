@@ -138,6 +138,8 @@ Snapshot PlcController::tick(const RawInputs& raw, uint32_t dt_ms) {
         if (reset_edge && active_faults_ == FAULT_NONE) {
             latched_faults_ = FAULT_NONE;
             exh_high_latched_ = false;
+            auto_started_ = false;
+            cool_ms_ = 0;
             purge_rem_ms_ = 0;
             coils_.auto_mode = true;
             state_ = State::IDLE;
@@ -170,8 +172,14 @@ Snapshot PlcController::tick(const RawInputs& raw, uint32_t dt_ms) {
 
         switch (state_) {
             case State::IDLE:
-                if (coils_.cmd_run || (raw.sensor_ok && raw.temp_x10 >= cfg_.auto_start_temp_x10)) {
+                if (coils_.cmd_run) {
+                    auto_started_ = false;          // HMI start: runs until HMI stop
+                    cool_ms_ = 0;
+                    state_ = State::RUN_AUTO;
+                } else if (raw.sensor_ok && raw.temp_x10 >= cfg_.auto_start_temp_x10) {
                     coils_.cmd_run = true;
+                    auto_started_ = true;           // temperature start: auto-stop allowed
+                    cool_ms_ = 0;
                     state_ = State::RUN_AUTO;
                 }
                 break;
@@ -188,6 +196,21 @@ Snapshot PlcController::tick(const RawInputs& raw, uint32_t dt_ms) {
                     exh_high_latched_ = true;
                 } else if (can_low) {
                     exh_high_latched_ = false;
+                }
+
+                // Auto-stop: a temperature-started run ends once the chamber has
+                // stayed at or below (start - hyst) for auto_stop_sec -> PURGE.
+                const int16_t stop_x10 =
+                    static_cast<int16_t>(cfg_.auto_start_temp_x10 - cfg_.temp_hyst_x10);
+                if (auto_started_ && raw.sensor_ok && raw.temp_x10 <= stop_x10) {
+                    cool_ms_ += dt_ms;
+                    if (cool_ms_ >= static_cast<uint32_t>(cfg_.auto_stop_sec) * 1000U) {
+                        coils_.cmd_run = false;
+                        auto_started_ = false;
+                        cool_ms_ = 0;
+                    }
+                } else {
+                    cool_ms_ = 0;
                 }
 
                 if (!coils_.cmd_run) {

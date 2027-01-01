@@ -7,7 +7,7 @@
 ## 주요 설계 특징 (Portfolio Highlights)
 
 1. **4-Zone 전원 절연 & 안전 분리 (Safety-by-Design)**
-   - **AC 220V (고전압):** 저가 DIY 릴레이 직접 배선을 배제합니다. 스마트 플러그 원격 차단은 HMI 어댑터만 갖춘 옵션(현재 dry-run)이며, 하드웨어는 미적용입니다.
+   - **AC 220V (고전압):** 저가 DIY 릴레이 직접 배선을 배제하고, MCU는 AC 회로에 관여하지 않습니다. 프린터 자체 열 보호와 독립 연기감지기에 맡깁니다.
    - **DC 12V (부하 구동):** 포토커플러 절연 4채널 릴레이 모듈로 ARGB 상태등 전원·팬 주전원·경보 부저·2단 팬 절체(`7.5V ↔ 12V`)만 안전하게 제어합니다.
    - **3.3V/5V (제어 코어):** STM32F401RE + 하드웨어 Watchdog(`IWDG`) + B접점(`NC`) E-Stop으로 단선·펌웨어 정지 시 즉시 Fail-Safe 전환됩니다.
 2. **산업용 PLC 스캔 구조 & 5-State FSM**
@@ -29,6 +29,7 @@ chamber-plc/
 ├── docs/
 │   ├── architecture.md      # 4-Zone 절연 구조, FSM 전이 규칙, Fail-Safe 설계
 │   ├── modbus_map.md        # Modbus RTU 레지스터 맵 & Fault 코드 비트마스크
+│   ├── wiring.md            # 배선 Netlist · 모듈 단위 시운전 순서
 │   └── wiring_bom.md        # NUCLEO-F401RE 핀맵 · 배선 · BOM
 ├── firmware/
 │   ├── platformio.ini       # NUCLEO-F401RE (nucleo_f401re) 빌드 설정
@@ -38,7 +39,6 @@ chamber-plc/
 ├── hmi/
 │   ├── modbus_rtu.py        # Modbus RTU 마스터 + CRC-16 + 레지스터 상수
 │   ├── simulator.py         # 챔버 열역학 + PLC FSM 시뮬레이터
-│   ├── tapo_cutoff.py       # AC 220V 스마트 플러그 차단 어댑터 (옵션, dry-run)
 │   └── app.py               # PySide6 산업용 HMI / SCADA 데스크톱 앱
 └── tests/
     └── test_hmi_and_plc.py  # 프로토콜 · 시뮬레이터 · HMI 자동화 테스트
@@ -70,3 +70,4 @@ pio run -e nucleo_f401re
 - [시스템 아키텍처 & FSM 설계](docs/architecture.md)
 - [Modbus RTU 레지스터 & Fault 규격](docs/modbus_map.md)
 - [NUCLEO-F401RE 핀맵 · 배선 · BOM](docs/wiring_bom.md)
+- [배선도 (Netlist) · 시운전 순서](docs/wiring.md)

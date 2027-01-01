@@ -45,7 +45,7 @@ class ModbusRtuTests(unittest.TestCase):
             int(FaultMask.NONE),
             385,   # 38.5 C
             442,   # 44.2 %RH
-            165,   # VOC
+            0,     # VOC (no sensor fitted)
             310,   # mA
             0x01,  # E-Stop tripped
             0x0B,  # CH1 + CH2 + CH4
@@ -90,20 +90,44 @@ class SimulatorFsmTests(unittest.TestCase):
         self.assertTrue(t.ch2_fan_pwr)
         self.assertFalse(t.ch4_exh_high)
 
-        # Cross 40.0 C -> CH4 switches to 12V high speed
-        sim.plant.temp_c = 40.5
+        # Cross 35.0 C -> CH4 switches to 12V high speed
+        sim.plant.temp_c = 35.5
         t = sim.step(0.2)
         self.assertTrue(t.ch4_exh_high)
 
-        # Hysteresis band (39.0 C > 38.0 C) keeps CH4 HIGH
-        sim.plant.temp_c = 39.0
+        # Hysteresis band (34.0 C > 33.0 C) keeps CH4 HIGH
+        sim.plant.temp_c = 34.0
         t = sim.step(0.2)
         self.assertTrue(t.ch4_exh_high)
 
-        # Drop below 38.0 C -> returns to 7.5V low-noise mode
-        sim.plant.temp_c = 37.2
+        # Drop below 33.0 C -> returns to 7.5V low-noise mode
+        sim.plant.temp_c = 32.2
         t = sim.step(0.2)
         self.assertFalse(t.ch4_exh_high)
+
+    def test_auto_stop_after_cooldown(self) -> None:
+        sim = ChamberPlcSimulator()
+        sim.plant.ambient_c = 20.0
+        sim.plant.temp_c = 30.5
+        t = sim.step(0.2)
+        self.assertEqual(t.state, PlcState.RUN_AUTO)
+
+        # Chamber cools to <= 28.0 C and stays there for 300 s -> PURGE
+        sim.plant.temp_c = 25.0
+        for _ in range(int(300 / 0.2) - 1):
+            t = sim.step(0.2)
+        self.assertEqual(t.state, PlcState.RUN_AUTO)
+        t = sim.step(0.2)
+        self.assertEqual(t.state, PlcState.PURGE)
+
+    def test_hmi_start_is_not_auto_stopped(self) -> None:
+        sim = ChamberPlcSimulator()
+        sim.plant.ambient_c = 20.0
+        sim.plant.temp_c = 25.0
+        sim.write_coil(COIL_CMD_RUN, True)
+        for _ in range(int(400 / 0.2)):
+            t = sim.step(0.2)
+        self.assertEqual(t.state, PlcState.RUN_AUTO)
 
     def test_estop_nc_latch_and_manual_reset(self) -> None:
         sim = ChamberPlcSimulator()
@@ -179,26 +203,25 @@ class HmiSmokeTests(unittest.TestCase):
 
         cls.app = QApplication.instance() or QApplication([])
 
-    def test_hmi_window_fault_cutoff_and_reset(self) -> None:
+    def test_hmi_window_fault_log_and_reset(self) -> None:
         from hmi.app import ChamberHmiWindow
 
         win = ChamberHmiWindow()
         win.timer.stop()
         win._on_tick()
-        self.assertTrue(win.tapo.ac_power_on)
+        rows_before = len(win.alarm_rows)
 
-        # Inject E-Stop through simulator -> HMI must trigger Tapo AC cutoff
+        # Inject E-Stop through simulator -> HMI must log the interlock trip
         win.sim.plant.estop_nc_open = True
         win._on_tick()
-        self.assertFalse(win.tapo.ac_power_on)
         self.assertEqual(win.sim.telemetry.state, PlcState.FAULT)
+        self.assertGreater(len(win.alarm_rows), rows_before)
 
         # Clear E-Stop & press HMI reset
         win.sim.plant.estop_nc_open = False
         win._send_reset()
         win._on_tick()
         self.assertEqual(win.sim.telemetry.state, PlcState.IDLE)
-        self.assertTrue(win.tapo.ac_power_on)
         win.close()
 
 

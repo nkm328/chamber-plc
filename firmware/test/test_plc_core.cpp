@@ -32,19 +32,19 @@ static void test_idle_light_and_auto_run() {
     assert(s.outputs.ch4_exh_high == false);
     assert(s.exh_pwm_pct == 50);
 
-    // Temp hits target 40.0C -> CH4 switches to 12V high speed
-    in.temp_x10 = 405;
+    // Temp hits target 35.0C -> CH4 switches to 12V high speed
+    in.temp_x10 = 355;
     s = ctrl.tick(in, 100);
     assert(s.outputs.ch4_exh_high == true);
     assert(s.exh_pwm_pct == 100);
 
-    // Hysteresis check: 39.0C (> 40.0 - 2.0) stays HIGH
-    in.temp_x10 = 390;
+    // Hysteresis check: 34.0C (> 35.0 - 2.0) stays HIGH
+    in.temp_x10 = 340;
     s = ctrl.tick(in, 100);
     assert(s.outputs.ch4_exh_high == true);
 
-    // Drops to 37.5C (<= 38.0C) -> returns to 7.5V low-noise speed
-    in.temp_x10 = 375;
+    // Drops to 32.5C (<= 33.0C) -> returns to 7.5V low-noise speed
+    in.temp_x10 = 325;
     s = ctrl.tick(in, 100);
     assert(s.outputs.ch4_exh_high == false);
     std::printf("[PASS] test_idle_light_and_auto_run\n");
@@ -84,7 +84,7 @@ static void test_overtemp_emergency_exhaust_and_modbus() {
     PlcController ctrl;
     ModbusRtuSlave mb(1, ctrl);
     RawInputs in{};
-    in.temp_x10 = 560; // 56.0C >= 55.0C limit
+    in.temp_x10 = 510; // 51.0C >= 50.0C limit
     in.curr_ma  = 300;
 
     auto s = ctrl.tick(in, 100);
@@ -109,14 +109,45 @@ static void test_overtemp_emergency_exhaust_and_modbus() {
     const uint16_t temp_val  = static_cast<uint16_t>((resp[7] << 8) | resp[8]);
     assert(state_val == static_cast<uint16_t>(State::FAULT));
     assert(fault_val == FAULT_OVERTEMP);
-    assert(temp_val == 560);
+    assert(temp_val == 510);
     std::printf("[PASS] test_overtemp_emergency_exhaust_and_modbus\n");
+}
+
+static void test_auto_stop_after_cooldown() {
+    PlcController ctrl;
+    RawInputs in{};
+    in.curr_ma  = 220;
+
+    // Temperature start (>= 30.0C) -> RUN_AUTO
+    in.temp_x10 = 305;
+    auto s = ctrl.tick(in, 100);
+    assert(s.state == State::RUN_AUTO);
+
+    // 29.0C is above the stop line (28.0C): keeps running
+    in.temp_x10 = 290;
+    for (int i = 0; i < 4000; ++i) s = ctrl.tick(in, 100);  // 400s
+    assert(s.state == State::RUN_AUTO);
+
+    // <= 28.0C for 300s -> PURGE
+    in.temp_x10 = 275;
+    for (int i = 0; i < 2999; ++i) s = ctrl.tick(in, 100);
+    assert(s.state == State::RUN_AUTO);
+    s = ctrl.tick(in, 100);
+    assert(s.state == State::PURGE);
+
+    // HMI start is NOT auto-stopped
+    PlcController ctrl2;
+    ctrl2.coils().cmd_run = true;
+    for (int i = 0; i < 4000; ++i) s = ctrl2.tick(in, 100);
+    assert(s.state == State::RUN_AUTO);
+    std::printf("[PASS] test_auto_stop_after_cooldown\n");
 }
 
 int main() {
     test_idle_light_and_auto_run();
     test_estop_nc_latch_and_reset();
     test_overtemp_emergency_exhaust_and_modbus();
+    test_auto_stop_after_cooldown();
     std::printf("ALL C++ PLC CORE TESTS PASSED!\n");
     return 0;
 }

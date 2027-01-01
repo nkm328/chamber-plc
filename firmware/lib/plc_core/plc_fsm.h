@@ -37,6 +37,8 @@ private:
     bool     prev_reset_      = false;
 
     bool     exh_high_latched_ = false;
+    bool     auto_started_     = false; // RUN_AUTO entered by temperature (not by HMI)
+    uint32_t cool_ms_          = 0;     // time spent below the auto-stop temperature
     uint16_t sensor_fail_cnt_  = 0;
     uint32_t fan_on_low_curr_ms_ = 0;
     uint32_t purge_rem_ms_     = 0;

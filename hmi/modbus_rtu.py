@@ -69,7 +69,7 @@ class PlcTelemetry:
     fault_mask: FaultMask = FaultMask.NONE
     temp_c: float = 25.0
     humid_rh: float = 45.0
-    voc_index: int = 50
+    voc_index: int = 0  # VOC sensor not fitted (register kept for BME680 upgrade)
     curr_ma: int = 0
     estop_tripped: bool = False
     reset_pressed: bool = False
