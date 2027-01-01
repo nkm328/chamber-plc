@@ -6,25 +6,28 @@
 
 using namespace plc;
 
-static void test_idle_door_light_and_auto_run() {
+static void test_idle_light_and_auto_run() {
     PlcController ctrl;
     RawInputs in{};
     in.temp_x10 = 240;
     in.curr_ma  = 0;
 
-    // Door opens -> debounced after 50ms -> CH1 LED turns ON in IDLE
-    in.door_open = true;
+    // IDLE: status light OFF by default, follows HMI lamp coil
     auto s = ctrl.tick(in, 100);
     assert(s.state == State::IDLE);
-    assert(s.outputs.ch1_led == true);
+    assert(s.outputs.ch1_led == false);
     assert(s.outputs.ch2_fan_pwr == false);
+    ctrl.coils().man_led = true;
+    s = ctrl.tick(in, 100);
+    assert(s.outputs.ch1_led == true);
+    ctrl.coils().man_led = false;
 
-    // Temp reaches 30.0C -> auto-enters RUN_AUTO
-    in.door_open = false;
+    // Temp reaches 30.0C -> auto-enters RUN_AUTO (status light always ON)
     in.temp_x10 = 310;
     in.curr_ma  = 220;
     s = ctrl.tick(in, 100);
     assert(s.state == State::RUN_AUTO);
+    assert(s.outputs.ch1_led == true);
     assert(s.outputs.ch2_fan_pwr == true);
     assert(s.outputs.ch4_exh_high == false);
     assert(s.exh_pwm_pct == 50);
@@ -44,7 +47,7 @@ static void test_idle_door_light_and_auto_run() {
     in.temp_x10 = 375;
     s = ctrl.tick(in, 100);
     assert(s.outputs.ch4_exh_high == false);
-    std::printf("[PASS] test_idle_door_light_and_auto_run\n");
+    std::printf("[PASS] test_idle_light_and_auto_run\n");
 }
 
 static void test_estop_nc_latch_and_reset() {
@@ -111,7 +114,7 @@ static void test_overtemp_emergency_exhaust_and_modbus() {
 }
 
 int main() {
-    test_idle_door_light_and_auto_run();
+    test_idle_light_and_auto_run();
     test_estop_nc_latch_and_reset();
     test_overtemp_emergency_exhaust_and_modbus();
     std::printf("ALL C++ PLC CORE TESTS PASSED!\n");

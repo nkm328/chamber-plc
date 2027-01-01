@@ -14,7 +14,7 @@
 | `0x0002` | `1` | `CMD_RUN` | 자동 모드 운전 시작/정지 트리거 (`1` = RUN_AUTO 진입, `0` = PURGE 전환) |
 | `0x0003` | `2` | `CMD_PURGE` | 수동 5분 강제 환기 시작 (`1` Write 시 PURGE 진입) |
 | `0x0004` | `3` | `CMD_RESET` | `FAULT` 래치 원격 해제 (`1` Write 시 원인 해소 확인 후 IDLE 복귀) |
-| `0x0005` | `4` | `MAN_LED` | 수동 모드 CH1 LED 릴레이 (`1=ON`) |
+| `0x0005` | `4` | `MAN_LED` | CH1 ARGB 상태등 전원 (`1=ON`). IDLE·MANUAL에서 사용 |
 | `0x0006` | `5` | `MAN_FAN_PWR` | 수동 모드 CH2 팬 주전원 릴레이 (`1=ON`) |
 | `0x0007` | `6` | `MAN_ALARM` | 수동 모드 CH3 알람/부저 릴레이 (`1=ON`) |
 | `0x0008` | `7` | `MAN_EXH_HIGH` | 수동 모드 CH4 배기 고속(12V) 절체 (`1=12V, 0=7.5V`) |
@@ -31,8 +31,8 @@
 | `30004` | `3` | `HUMID_X10` | `0.1 %RH` | 챔버 상대습도 (예: `452` = `45.2%`) |
 | `30005` | `4` | `VOC_INDEX` | `0 ~ 500` | VOC 공기질 지수. **현재 VOC 센서 미설치로 항상 `0`** (BME680 장착 시 사용) |
 | `30006` | `5` | `CURR_MA` | `mA` | INA226 12V 부하 소비전류 |
-| `30007` | `6` | `DI_BITS` | bitmask | `bit0=E_STOP_TRIPPED`, `bit1=DOOR_OPEN`, `bit2=RESET_BTN` |
-| `30008` | `7` | `DO_BITS` | bitmask | `bit0=CH1_LED`, `bit1=CH2_FAN_PWR`, `bit2=CH3_ALARM`, `bit3=CH4_EXH_HIGH` |
+| `30007` | `6` | `DI_BITS` | bitmask | `bit0=E_STOP_TRIPPED`, `bit1=예약(도어 제거)`, `bit2=RESET_BTN` |
+| `30008` | `7` | `DO_BITS` | bitmask | `bit0=CH1_STATUS_LIGHT`, `bit1=CH2_FAN_PWR`, `bit2=CH3_ALARM`, `bit3=CH4_EXH_HIGH` |
 | `30009` | `8` | `EXH_PWM_PCT` | `0 ~ 100 %` | 배기팬 PWM 듀티율 (2단 절체 시 `0 / 50 / 100`) |
 | `30010` | `9` | `PURGE_REM_S` | `sec` | PURGE 남은 시간 (초) |
 

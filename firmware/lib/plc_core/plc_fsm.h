@@ -32,8 +32,6 @@ private:
     uint16_t latched_faults_  = FAULT_NONE;
 
     // Debounce & timers
-    bool     door_debounced_  = false;
-    uint16_t door_cnt_ms_     = 0;
     bool     reset_debounced_ = false;
     uint16_t reset_cnt_ms_    = 0;
     bool     prev_reset_      = false;

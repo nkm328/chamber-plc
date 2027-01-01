@@ -47,7 +47,7 @@ class ModbusRtuTests(unittest.TestCase):
             442,   # 44.2 %RH
             165,   # VOC
             310,   # mA
-            0x02,  # door open
+            0x01,  # E-Stop tripped
             0x0B,  # CH1 + CH2 + CH4
             100,   # pwm %
             0,
@@ -59,7 +59,7 @@ class ModbusRtuTests(unittest.TestCase):
         self.assertEqual(tel.state, PlcState.RUN_AUTO)
         self.assertAlmostEqual(tel.temp_c, 38.5)
         self.assertAlmostEqual(tel.humid_rh, 44.2)
-        self.assertTrue(tel.door_open)
+        self.assertTrue(tel.estop_tripped)
         self.assertTrue(tel.ch1_led and tel.ch2_fan_pwr and tel.ch4_exh_high)
         self.assertFalse(tel.ch3_alarm)
 
@@ -72,21 +72,21 @@ class ModbusRtuTests(unittest.TestCase):
 
 
 class SimulatorFsmTests(unittest.TestCase):
-    def test_door_auto_led_and_hysteresis(self) -> None:
+    def test_status_light_auto_run_and_hysteresis(self) -> None:
         sim = ChamberPlcSimulator()
         self.assertEqual(sim.telemetry.state, PlcState.IDLE)
 
-        sim.plant.door_open = True
+        # IDLE: status light OFF by default
         t = sim.step(0.2)
-        self.assertTrue(t.ch1_led)
+        self.assertFalse(t.ch1_led)
         self.assertFalse(t.ch2_fan_pwr)
 
-        # Enter RUN_AUTO via coil
-        sim.plant.door_open = False
+        # Enter RUN_AUTO via coil -> status light ON
         sim.write_coil(COIL_CMD_RUN, True)
         sim.plant.temp_c = 34.0
         t = sim.step(0.2)
         self.assertEqual(t.state, PlcState.RUN_AUTO)
+        self.assertTrue(t.ch1_led)
         self.assertTrue(t.ch2_fan_pwr)
         self.assertFalse(t.ch4_exh_high)
 

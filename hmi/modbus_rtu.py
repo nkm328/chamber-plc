@@ -72,7 +72,6 @@ class PlcTelemetry:
     voc_index: int = 50
     curr_ma: int = 0
     estop_tripped: bool = False
-    door_open: bool = False
     reset_pressed: bool = False
     ch1_led: bool = False
     ch2_fan_pwr: bool = False
@@ -97,7 +96,6 @@ class PlcTelemetry:
             voc_index=r[4],
             curr_ma=r[5],
             estop_tripped=bool(di & 0x01),
-            door_open=bool(di & 0x02),
             reset_pressed=bool(di & 0x04),
             ch1_led=bool(do & 0x01),
             ch2_fan_pwr=bool(do & 0x02),

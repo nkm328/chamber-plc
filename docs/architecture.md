@@ -34,13 +34,16 @@
 
 ## 4. 5-State FSM 상태 정의
 
-| 상태 | 코드 | 진입 조건 | CH1 (LED) | CH2 (팬 전원) | CH3 (알람/부저) | CH4 (배기 7.5↔12V) |
+| 상태 | 코드 | 진입 조건 | CH1 (ARGB 상태등 전원 / 색) | CH2 (팬 전원) | CH3 (알람/부저) | CH4 (배기 7.5↔12V) |
 |---|---:|---|---|---|---|---|
-| **IDLE** | `0` | 부팅 완료, PURGE 종료, FAULT 리셋 | OFF (도어 스위치 미설치) | OFF | OFF (녹색 대기) | LOW |
-| **RUN_AUTO** | `1` | 온도 ≥ 30℃ 또는 HMI 운전 시작 | HMI Coil | ON (하부 8V 상시) | OFF (녹색 운전) | 온도≥목표 시 HIGH (VOC 센서 미설치) (히스테리시스 -2℃) |
-| **PURGE** | `2` | 출력 종료 또는 HMI 강제 환기 | ON | ON | 황색 점멸 | **HIGH (12V 최대, 기본 300초)** |
-| **MANUAL** | `3` | HMI `AUTO_MODE=0` 전환 | HMI Coil 추종 | HMI Coil 추종 | HMI Coil 추종 | HMI Coil 추종 *(안전 인터록 항상 우선)* |
-| **FAULT** | `9` | E-Stop / 과열 / 센서 타임아웃 / 과전류 | ON (시야 확보) | E-Stop시 OFF · 과열시 ON | **ON (적색 + 부저)** | 과열시 HIGH / E-Stop시 LOW |
+| **IDLE** | `0` | 부팅 완료, PURGE 종료, FAULT 리셋 | HMI `MAN_LED` 추종 / **흰색** | OFF | OFF (녹색 대기) | LOW |
+| **RUN_AUTO** | `1` | 온도 ≥ 30℃ 또는 HMI 운전 시작 | ON / **초록** | ON (하부 8V 상시) | OFF (녹색 운전) | 온도≥목표 시 HIGH (VOC 센서 미설치) (히스테리시스 -2℃) |
+| **PURGE** | `2` | 출력 종료 또는 HMI 강제 환기 | ON / **파랑** | ON | 황색 점멸 | **HIGH (12V 최대, 기본 300초)** |
+| **MANUAL** | `3` | HMI `AUTO_MODE=0` 전환 | HMI Coil 추종 / **주황** | HMI Coil 추종 | HMI Coil 추종 | HMI Coil 추종 *(안전 인터록 항상 우선)* |
+| **FAULT** | `9` | E-Stop / 과열 / 센서 타임아웃 / 과전류 | ON / **빨강** | E-Stop시 OFF · 과열시 ON | **ON (적색 + 부저)** | 과열시 HIGH / E-Stop시 LOW |
+
+- CH1 릴레이는 12V → LM2596(5V) 입력을 개폐해 ARGB 상태등 전원을 켜고 끕니다. 색은 펌웨어가 상태에 따라 Din 데이터로 지정합니다.
+- 색 갱신은 색이 바뀌거나 CH1 재투입 후 약 200ms 뒤에만 수행합니다. WS2812 전송 중에는 인터럽트가 잠시(LED당 약 30µs) 막혀 Modbus 수신 바이트가 유실될 수 있기 때문입니다.
 
 ### FAULT 래치(Latch) & 복귀 규칙
 - Fault 조건이 1회라도 성립하면 `FAULT` 상태가 **래치(유지)**됩니다.

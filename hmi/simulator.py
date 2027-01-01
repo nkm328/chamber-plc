@@ -33,7 +33,6 @@ class SimPlantState:
     voc_index: float = 45.0
     printer_heating: bool = False
     estop_nc_open: bool = False
-    door_open: bool = False
     sensor_disconnected: bool = False
     inject_overcurrent: bool = False
     inject_fan_open: bool = False
@@ -101,14 +100,14 @@ class ChamberPlcSimulator:
 
         # 1. Update simulated chamber thermal & VOC physics
         heat_rate = 1.6 if p.printer_heating else 0.0  # C/s (accelerated for demo visibility)
-        cooling_rate = 0.15 + (0.65 if p.door_open else 0.0)
+        cooling_rate = 0.15
         if self.telemetry.ch2_fan_pwr:
             cooling_rate += 1.9 if self.telemetry.ch4_exh_high else 0.9
         p.temp_c += (heat_rate - cooling_rate * (p.temp_c - p.ambient_c) * 0.08) * dt_s
         p.temp_c = max(p.ambient_c, min(75.0, p.temp_c))
 
         voc_gen = 16.0 if p.printer_heating else 0.0
-        voc_vent = 2.0 + (12.0 if p.door_open else 0.0)
+        voc_vent = 2.0
         if self.telemetry.ch2_fan_pwr:
             voc_vent += 28.0 if self.telemetry.ch4_exh_high else 12.0
         p.voc_index += (voc_gen - voc_vent * ((p.voc_index - 35.0) / 100.0)) * dt_s
@@ -215,10 +214,11 @@ class ChamberPlcSimulator:
         # 4. Outputs
         ch1 = ch2 = ch3 = ch4 = False
         pwm = 0
+        # CH1 = ARGB status light bar power (colour chosen by firmware per state)
         if self.state == PlcState.IDLE:
-            ch1 = p.door_open
+            ch1 = self.coils[COIL_MAN_LED]
         elif self.state == PlcState.RUN_AUTO:
-            ch1 = p.door_open or self.coils[COIL_MAN_LED]
+            ch1 = True
             ch2 = True
             ch4 = self._exh_high_latched
             pwm = 100 if ch4 else 50
@@ -252,7 +252,6 @@ class ChamberPlcSimulator:
             voc_index=voc_int,
             curr_ma=curr_ma,
             estop_tripped=p.estop_nc_open,
-            door_open=p.door_open,
             reset_pressed=False,
             ch1_led=ch1,
             ch2_fan_pwr=ch2,

@@ -23,7 +23,6 @@ enum FaultBits : uint16_t {
 
 struct RawInputs {
     bool estop_nc_open     = false; // true when B-contact NC is open (tripped/wire break)
-    bool door_open         = false; // true when magnetic reed switch opens
     bool reset_btn_pressed = false; // true when physical reset button pressed
 
     int16_t  temp_x10      = 250;   // 0.1 degC (25.0C)
@@ -34,7 +33,7 @@ struct RawInputs {
 };
 
 struct Outputs {
-    bool ch1_led      = false;
+    bool ch1_led      = false; // 5V ARGB status light bar power (via LM2596 5V)
     bool ch2_fan_pwr  = false;
     bool ch3_alarm    = false;
     bool ch4_exh_high = false; // false=7.5V low-noise, true=12V max exhaust

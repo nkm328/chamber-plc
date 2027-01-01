@@ -15,16 +15,6 @@ void PlcController::set_heartbeat(uint16_t seq) {
 void PlcController::update_debounce(const RawInputs& raw, uint32_t dt_ms) {
     constexpr uint16_t DEBOUNCE_MS = 50;
 
-    if (raw.door_open != door_debounced_) {
-        door_cnt_ms_ = static_cast<uint16_t>(door_cnt_ms_ + dt_ms);
-        if (door_cnt_ms_ >= DEBOUNCE_MS) {
-            door_debounced_ = raw.door_open;
-            door_cnt_ms_ = 0;
-        }
-    } else {
-        door_cnt_ms_ = 0;
-    }
-
     if (raw.reset_btn_pressed != reset_debounced_) {
         reset_cnt_ms_ = static_cast<uint16_t>(reset_cnt_ms_ + dt_ms);
         if (reset_cnt_ms_ >= DEBOUNCE_MS) {
@@ -78,8 +68,11 @@ void PlcController::compute_outputs(Outputs& out) {
     out = Outputs{};
 
     switch (state_) {
+        // CH1 powers the ARGB status light bar; its colour is chosen from the
+        // state by the firmware (IDLE white, RUN_AUTO green, PURGE blue,
+        // MANUAL amber, FAULT red).
         case State::IDLE:
-            out.ch1_led      = door_debounced_;
+            out.ch1_led      = coils_.man_led;
             out.ch2_fan_pwr  = false;
             out.ch3_alarm    = false;
             out.ch4_exh_high = false;
@@ -87,7 +80,7 @@ void PlcController::compute_outputs(Outputs& out) {
             break;
 
         case State::RUN_AUTO:
-            out.ch1_led      = door_debounced_ || coils_.man_led;
+            out.ch1_led      = true;
             out.ch2_fan_pwr  = true;
             out.ch3_alarm    = false;
             out.ch4_exh_high = exh_high_latched_;
@@ -234,7 +227,7 @@ Snapshot PlcController::tick(const RawInputs& raw, uint32_t dt_ms) {
     snap_.curr_ma     = raw.curr_ma;
     snap_.di_bits     = static_cast<uint16_t>(
         (raw.estop_nc_open ? 0x01 : 0) |
-        (door_debounced_   ? 0x02 : 0) |
+        // bit1 (0x02) reserved: door switch removed
         (reset_debounced_  ? 0x04 : 0)
     );
     snap_.do_bits     = static_cast<uint16_t>(

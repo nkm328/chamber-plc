@@ -4,6 +4,7 @@
 #include <STM32FreeRTOS.h>
 #include <Adafruit_AHTX0.h>
 #include <INA226.h>
+#include <Adafruit_NeoPixel.h>
 
 #include "pins_f401re.h"
 #include "plc_fsm.h"
@@ -11,6 +12,15 @@
 
 #ifndef PLC_RELAY_ACTIVE_LOW
 #define PLC_RELAY_ACTIVE_LOW 1
+#endif
+
+// ARGB status light bar: number of LEDs used and brightness cap (0..255).
+// Brightness is capped to keep 5V current low (max ~60mA/LED at full white).
+#ifndef PLC_LED_COUNT
+#define PLC_LED_COUNT 20
+#endif
+#ifndef PLC_LED_BRIGHTNESS
+#define PLC_LED_BRIGHTNESS 80
 #endif
 
 // RS-485 transceiver is optional; Modbus RTU always runs on the ST-LINK VCP (Serial).
@@ -32,6 +42,8 @@ Adafruit_AHTX0 g_aht;  // AHT20 temp/humidity (0x38). BMP280 on the same module 
 INA226 g_ina(0x40);
 bool g_aht_ready = false;
 bool g_ina_ready = false;
+
+Adafruit_NeoPixel g_led(PLC_LED_COUNT, PIN_LED_DATA, NEO_GRB + NEO_KHZ800);
 
 #if PLC_ENABLE_RS485
 HardwareSerial SerialRS485(PIN_RS485_RX, PIN_RS485_TX);
@@ -63,6 +75,49 @@ void apply_outputs(const plc::Outputs& out) {
     analogWrite(PIN_PWM_EXHAUST, pwm_val);
 }
 
+// Status light colour per PLC state (0xRRGGBB)
+uint32_t state_color(plc::State st) {
+    switch (st) {
+        case plc::State::IDLE:     return 0xFFFFFF; // white
+        case plc::State::RUN_AUTO: return 0x00FF00; // green
+        case plc::State::PURGE:    return 0x0000FF; // blue
+        case plc::State::MANUAL:   return 0xFF8C00; // amber
+        case plc::State::FAULT:    return 0xFF0000; // red
+    }
+    return 0;
+}
+
+// Refresh the ARGB bar only when needed: colour change, or shortly after CH1
+// re-powers the bar (LEDs come up blank). show() disables interrupts for
+// ~30us per LED, so frequent refreshes could drop Modbus UART bytes.
+void update_status_light(const plc::Snapshot& snap) {
+    constexpr uint32_t NONE = 0xFF000000;
+    static uint32_t sent_color = NONE;
+    static bool     prev_power = false;
+    static uint8_t  settle_scans = 0;
+
+    const bool power = snap.outputs.ch1_led;
+    if (power && !prev_power) {
+        settle_scans = 2;      // wait ~200ms for the 5V rail to come up
+        sent_color = NONE;
+    }
+    prev_power = power;
+    if (!power) {
+        sent_color = NONE;
+        return;
+    }
+    if (settle_scans > 0) {
+        --settle_scans;
+        return;
+    }
+    const uint32_t color = state_color(snap.state);
+    if (color != sent_color) {
+        g_led.fill(color);
+        g_led.show();
+        sent_color = color;
+    }
+}
+
 // FreeRTOS Task 1: Deterministic 100ms PLC Scan Cycle + Watchdog Kick
 void task_plc_scan(void*) {
     TickType_t last_wake = xTaskGetTickCount();
@@ -71,7 +126,6 @@ void task_plc_scan(void*) {
     for (;;) {
         plc::RawInputs raw{};
         raw.estop_nc_open     = (digitalRead(PIN_DI_ESTOP_NC)  == HIGH);
-        raw.door_open         = false; // Door switch not installed
         raw.reset_btn_pressed = (digitalRead(PIN_DI_RESET_BTN) == LOW);
 
         if (xSemaphoreTake(g_plc_mutex, pdMS_TO_TICKS(20)) == pdTRUE) {
@@ -84,6 +138,7 @@ void task_plc_scan(void*) {
             const plc::Snapshot snap = g_plc.tick(raw, SCAN_PERIOD_MS);
             apply_outputs(snap.outputs);
             xSemaphoreGive(g_plc_mutex);
+            update_status_light(snap);
         }
 
         // 1Hz status heartbeat LED (LD2 / PA5)
@@ -197,6 +252,9 @@ void setup() {
 
     // Safe default state before scheduler starts
     apply_outputs(plc::Outputs{});
+    g_led.begin();                 // data line idles LOW
+    g_led.setBrightness(PLC_LED_BRIGHTNESS);
+    g_led.clear();
     digitalWrite(PIN_STATUS_LED, LOW);
 
 #if PLC_ENABLE_RS485

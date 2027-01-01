@@ -361,13 +361,12 @@ class ChamberHmiWindow(QMainWindow):
         # I/O Indicator strip
         io_box = QGroupBox("실시간 PLC I/O 상태 (4CH 절연 릴레이 · 디지털 입력)")
         io_grid = QGridLayout(io_box)
-        self.ind_ch1 = IndicatorBadge("DO0 · CH1 LED")
+        self.ind_ch1 = IndicatorBadge("DO0 · CH1 상태등 (ARGB)")
         self.ind_ch2 = IndicatorBadge("DO1 · CH2 팬 전원")
         self.ind_ch3 = IndicatorBadge("DO2 · CH3 알람/부저")
         self.ind_ch4 = IndicatorBadge("DO3 · CH4 배기 12V")
         self.ind_estop = IndicatorBadge("DI0 · E-STOP (NC)")
-        self.ind_door = IndicatorBadge("DI1 · 도어 스위치")
-        for idx, w in enumerate((self.ind_ch1, self.ind_ch2, self.ind_ch3, self.ind_ch4, self.ind_estop, self.ind_door)):
+        for idx, w in enumerate((self.ind_ch1, self.ind_ch2, self.ind_ch3, self.ind_ch4, self.ind_estop)):
             io_grid.addWidget(w, idx // 3, idx % 3)
         left.addWidget(io_box)
 
@@ -446,18 +445,16 @@ class ChamberHmiWindow(QMainWindow):
         self.sim_box = QGroupBox("시뮬레이터 현장 조건 / 고장 주입 (테스트용)")
         sim_lay = QVBoxLayout(self.sim_box)
         self.chk_sim_heat = QCheckBox("A1 프린터 가열 시뮬레이션 (온도·VOC 상승)")
-        self.chk_sim_door = QCheckBox("챔버 전면 도어 열림 (MC-38)")
         self.chk_sim_estop = QCheckBox("E-STOP 비상정지 (B접점 NC 개방)")
-        self.chk_sim_sensor = QCheckBox("I2C 센서 단선 주입 (BME680)")
-        self.chk_sim_oc = QCheckBox("12V 과전류 주입 (2850mA)")
+        self.chk_sim_sensor = QCheckBox("I2C 센서 단선 주입 (AHT20)")
+        self.chk_sim_oc = QCheckBox("팬 회로 과전류 주입 (810mA)")
 
         self.chk_sim_heat.toggled.connect(lambda v: setattr(self.sim.plant, "printer_heating", v))
-        self.chk_sim_door.toggled.connect(lambda v: setattr(self.sim.plant, "door_open", v))
         self.chk_sim_estop.toggled.connect(lambda v: setattr(self.sim.plant, "estop_nc_open", v))
         self.chk_sim_sensor.toggled.connect(lambda v: setattr(self.sim.plant, "sensor_disconnected", v))
         self.chk_sim_oc.toggled.connect(lambda v: setattr(self.sim.plant, "inject_overcurrent", v))
 
-        for w in (self.chk_sim_heat, self.chk_sim_door, self.chk_sim_estop, self.chk_sim_sensor, self.chk_sim_oc):
+        for w in (self.chk_sim_heat, self.chk_sim_estop, self.chk_sim_sensor, self.chk_sim_oc):
             sim_lay.addWidget(w)
 
         btn_overheat = QPushButton("과열(58°C) 즉시 주입")
@@ -639,7 +636,6 @@ class ChamberHmiWindow(QMainWindow):
         self.ind_ch3.set_state(t.ch3_alarm, "#dc2626")
         self.ind_ch4.set_state(t.ch4_exh_high, "#ea580c")
         self.ind_estop.set_state(t.estop_tripped, "#dc2626")
-        self.ind_door.set_state(t.door_open, "#2563eb")
 
         self.purge_lbl.setText(f"환기 잔여: {t.purge_rem_s}s | 배기 듀티: {t.exh_pwm_pct}%")
 
