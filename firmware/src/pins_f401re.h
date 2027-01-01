@@ -25,7 +25,7 @@ constexpr uint8_t PIN_DO_RLY_EXH_HIGH = PB10;  // D6     : CH4 Exhaust 7.5V (NC)
 // Optional 25kHz MOSFET PWM Output (TIM1_CH1)
 constexpr uint8_t PIN_PWM_EXHAUST = PA8;     // D7
 
-// I2C1 on Arduino header (BME680 0x76 + INA226 0x40)
+// I2C1 on Arduino header (AHT20 0x38 + INA226 0x40; BMP280 0x76/0x77 unused)
 constexpr uint8_t PIN_I2C_SCL = PB8;         // D15
 constexpr uint8_t PIN_I2C_SDA = PB9;         // D14
 

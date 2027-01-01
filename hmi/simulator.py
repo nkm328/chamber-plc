@@ -58,7 +58,7 @@ class ChamberPlcSimulator:
             HOLD_TARGET_TEMP_X10: 400,    # 40.0 C
             HOLD_OVERTEMP_LIM_X10: 550,   # 55.0 C
             HOLD_VOC_LIM: 180,
-            HOLD_OVERCURR_MA: 2500,
+            HOLD_OVERCURR_MA: 700,
             HOLD_PURGE_SEC: 300,
             HOLD_HMI_HEARTBEAT: 0,
         }
@@ -116,19 +116,15 @@ class ChamberPlcSimulator:
 
         p.humid_rh = max(20.0, min(80.0, 56.0 - (p.temp_c - 20.0) * 0.45))
 
-        # Estimate 12V current draw (mA)
+        # Estimate fan-branch current (mA): INA226 measures only after relay CH2
         if p.inject_overcurrent:
-            curr_ma = 2850
+            curr_ma = 810  # near INA226 R100 full scale (~820mA)
         elif p.inject_fan_open:
             curr_ma = 10
         else:
-            curr_ma = 85  # MCU + sensors idle
-            if self.telemetry.ch1_led:
-                curr_ma += 420
+            curr_ma = 0
             if self.telemetry.ch2_fan_pwr:
                 curr_ma += 380 if self.telemetry.ch4_exh_high else 240
-            if self.telemetry.ch3_alarm:
-                curr_ma += 90
 
         # 2. Safety evaluation (mirrors firmware/lib/plc_core/plc_fsm.cpp)
         active = FaultMask.NONE

@@ -346,10 +346,10 @@ class ChamberHmiWindow(QMainWindow):
 
         # KPI Grid
         kpi_row = QHBoxLayout()
-        self.kpi_temp = KpiCard("챔버 온도 (BME680)", "목표 40.0°C / 차단 55.0°C", "#fb923c")
+        self.kpi_temp = KpiCard("챔버 온도 (AHT20)", "목표 40.0°C / 차단 55.0°C", "#fb923c")
         self.kpi_humid = KpiCard("상대 습도", "%RH", "#38bdf8")
         self.kpi_voc = KpiCard("VOC 공기질 지수", "기준 180 초과 시 12V 배기", "#34d399")
-        self.kpi_curr = KpiCard("12V 부하 전류 (INA226)", "과전류 차단 2500mA", "#c084fc")
+        self.kpi_curr = KpiCard("팬 회로 전류 (INA226)", "과전류 차단 700mA", "#c084fc")
         for card in (self.kpi_temp, self.kpi_humid, self.kpi_voc, self.kpi_curr):
             kpi_row.addWidget(card)
         left.addLayout(kpi_row)

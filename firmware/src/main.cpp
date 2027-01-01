@@ -2,7 +2,7 @@
 #include <Wire.h>
 #include <IWatchdog.h>
 #include <STM32FreeRTOS.h>
-#include <Adafruit_BME680.h>
+#include <Adafruit_AHTX0.h>
 #include <INA226.h>
 
 #include "pins_f401re.h"
@@ -28,9 +28,9 @@ plc::PlcController g_plc;
 plc::ModbusRtuSlave g_modbus(MODBUS_SLAVE_ID, g_plc);
 SemaphoreHandle_t g_plc_mutex = nullptr;
 
-Adafruit_BME680 g_bme;
+Adafruit_AHTX0 g_aht;  // AHT20 temp/humidity (0x38). BMP280 on the same module is unused.
 INA226 g_ina(0x40);
-bool g_bme_ready = false;
+bool g_aht_ready = false;
 bool g_ina_ready = false;
 
 #if PLC_ENABLE_RS485
@@ -40,7 +40,7 @@ HardwareSerial SerialRS485(PIN_RS485_RX, PIN_RS485_TX);
 struct SharedSensors {
     int16_t  temp_x10  = 250;
     uint16_t humid_x10 = 450;
-    uint16_t voc_index = 50;
+    uint16_t voc_index = 0;  // No VOC sensor fitted (AHT20): VOC exhaust condition never triggers
     uint16_t curr_ma   = 0;
     bool     ok        = false;
 } g_sensors;
@@ -97,24 +97,19 @@ void task_plc_scan(void*) {
     }
 }
 
-// FreeRTOS Task 2: I2C Sensor Polling (BME680 + INA226, 500ms period)
+// FreeRTOS Task 2: I2C Sensor Polling (AHT20 + INA226, 500ms period)
 void task_sensors(void*) {
     for (;;) {
         bool ok = false;
         int16_t  t_x10 = g_sensors.temp_x10;
         uint16_t h_x10 = g_sensors.humid_x10;
-        uint16_t voc   = g_sensors.voc_index;
         uint16_t curr  = g_sensors.curr_ma;
 
-        if (g_bme_ready && g_bme.performReading()) {
-            t_x10 = static_cast<int16_t>(g_bme.temperature * 10.0f);
-            h_x10 = static_cast<uint16_t>(g_bme.humidity * 10.0f);
-            // Map gas resistance (kOhm: higher = cleaner air) to 0..500 VOC index
-            const float kohm = g_bme.gas_resistance / 1000.0f;
-            float idx = 500.0f - (kohm * 2.0f);
-            if (idx < 0.0f) idx = 0.0f;
-            if (idx > 500.0f) idx = 500.0f;
-            voc = static_cast<uint16_t>(idx);
+        sensors_event_t ev_humid;
+        sensors_event_t ev_temp;
+        if (g_aht_ready && g_aht.getEvent(&ev_humid, &ev_temp)) {
+            t_x10 = static_cast<int16_t>(ev_temp.temperature * 10.0f);
+            h_x10 = static_cast<uint16_t>(ev_humid.relative_humidity * 10.0f);
             ok = true;
         }
 
@@ -126,7 +121,6 @@ void task_sensors(void*) {
         if (xSemaphoreTake(g_plc_mutex, pdMS_TO_TICKS(20)) == pdTRUE) {
             g_sensors.temp_x10  = t_x10;
             g_sensors.humid_x10 = h_x10;
-            g_sensors.voc_index = voc;
             g_sensors.curr_ma   = curr;
             g_sensors.ok        = ok;
             xSemaphoreGive(g_plc_mutex);
@@ -221,16 +215,13 @@ void setup() {
     Wire.setSDA(PIN_I2C_SDA);
     Wire.begin();
 
-    g_bme_ready = g_bme.begin(0x76);
-    if (g_bme_ready) {
-        g_bme.setTemperatureOversampling(BME680_OS_8X);
-        g_bme.setHumidityOversampling(BME680_OS_2X);
-        g_bme.setGasHeater(320, 150);
-    }
+    g_aht_ready = g_aht.begin();  // AHT20 default address 0x38
 
     g_ina_ready = g_ina.begin();
     if (g_ina_ready) {
-        g_ina.setMaxCurrentShunt(5.0f, 0.01f);
+        // R100 (0.1 ohm) shunt module: full scale 81.92mV / 0.1 = ~0.82A.
+        // INA226 sits on the fan branch only (after relay CH2), not the whole 12V rail.
+        g_ina.setMaxCurrentShunt(0.8f, 0.1f);
     }
 
     g_plc_mutex = xSemaphoreCreateMutex();

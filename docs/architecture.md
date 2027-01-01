@@ -12,7 +12,7 @@
 | 구역 | 전압 | 구성 요소 | 안전 설계 근거 |
 |---|---|---|---|
 | **Zone 1 (AC 고전압)** | AC 220V | A1 본체 (자체 열 보호) + 천장 KFI 독립 연기감지기. 스마트 플러그 원격 차단은 옵션(미적용) | 저가 릴레이 AC 직접 배선 배제, MCU는 AC에 관여하지 않음 |
-| **Zone 2 (현장 입력)** | 3.3V (Pull-up / I2C) | E-Stop(NC), RESET 버튼(보드 B1), BME680, INA226 | E-Stop B접점(NC)으로 배선 단선 시 즉시 비상 정지, 50ms 디바운싱 |
+| **Zone 2 (현장 입력)** | 3.3V (Pull-up / I2C) | E-Stop(NC), RESET 버튼(보드 B1), AHT20(온습도), INA226 | E-Stop B접점(NC)으로 배선 단선 시 즉시 비상 정지, 50ms 디바운싱 |
 | **Zone 3 (PLC 코어)** | 3.3V / 5V | NUCLEO-F401RE (내장 ST-LINK: SWD + USB 가상 COM) + (옵션) MAX3485 | FreeRTOS 100ms 스캔 루프 + 하드웨어 IWDG Watchdog(2초) |
 | **Zone 4 (DC 부하)** | DC 12V (3A) | 포토커플러 절연 4CH 릴레이 + LM2596(`7.5V`/`5V`) + (옵션) 25kHz MOSFET | 포토커플러로 코일/부하 노이즈 절연, 2핀 BLDC 팬 무소음 절체 |
 
@@ -21,7 +21,7 @@
 ## 3. PLC 스캔 사이클 (100ms / 10Hz)
 
 ```text
-[1. Input Scan]  DI 디바운싱(50ms) + BME680/INA226 최신 샘플 읽기
+[1. Input Scan]  DI 디바운싱(50ms) + AHT20/INA226 최신 샘플 읽기
        │
 [2. Safety Check] E-Stop(NC) / 과열(≥55℃) / 센서 단선 / 과전류 판정 → 최우선 FAULT 래치
        │
@@ -37,7 +37,7 @@
 | 상태 | 코드 | 진입 조건 | CH1 (LED) | CH2 (팬 전원) | CH3 (알람/부저) | CH4 (배기 7.5↔12V) |
 |---|---:|---|---|---|---|---|
 | **IDLE** | `0` | 부팅 완료, PURGE 종료, FAULT 리셋 | OFF (도어 스위치 미설치) | OFF | OFF (녹색 대기) | LOW |
-| **RUN_AUTO** | `1` | 온도 ≥ 30℃ 또는 HMI 운전 시작 | HMI Coil | ON (하부 8V 상시) | OFF (녹색 운전) | 온도≥목표 또는 VOC≥기준 시 HIGH (히스테리시스 -2℃) |
+| **RUN_AUTO** | `1` | 온도 ≥ 30℃ 또는 HMI 운전 시작 | HMI Coil | ON (하부 8V 상시) | OFF (녹색 운전) | 온도≥목표 시 HIGH (VOC 센서 미설치) (히스테리시스 -2℃) |
 | **PURGE** | `2` | 출력 종료 또는 HMI 강제 환기 | ON | ON | 황색 점멸 | **HIGH (12V 최대, 기본 300초)** |
 | **MANUAL** | `3` | HMI `AUTO_MODE=0` 전환 | HMI Coil 추종 | HMI Coil 추종 | HMI Coil 추종 | HMI Coil 추종 *(안전 인터록 항상 우선)* |
 | **FAULT** | `9` | E-Stop / 과열 / 센서 타임아웃 / 과전류 | ON (시야 확보) | E-Stop시 OFF · 과열시 ON | **ON (적색 + 부저)** | 과열시 HIGH / E-Stop시 LOW |

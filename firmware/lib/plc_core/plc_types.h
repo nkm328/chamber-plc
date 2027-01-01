@@ -17,7 +17,7 @@ enum FaultBits : uint16_t {
     FAULT_ESTOP          = 0x0001, // E-Stop NC opened or broken wire
     FAULT_OVERTEMP       = 0x0002, // Chamber temp >= overtemp_lim
     FAULT_SENSOR_TIMEOUT = 0x0004, // BME680 / INA226 I2C timeout
-    FAULT_OVERCURRENT    = 0x0008, // 12V load current >= overcurr_ma
+    FAULT_OVERCURRENT    = 0x0008, // Fan branch current >= overcurr_ma
     FAULT_FAN_OPEN       = 0x0010, // Fan power ON but current < 30mA
 };
 
@@ -48,7 +48,7 @@ struct Config {
     int16_t  overtemp_lim_x10    = 550;  // 55.0C FAULT cutoff
     uint16_t voc_lim             = 180;  // VOC high-speed threshold
     uint16_t voc_hyst            = 25;   // VOC hysteresis
-    uint16_t overcurr_ma         = 2500; // 2.5A FAULT cutoff
+    uint16_t overcurr_ma         = 700;  // 0.7A FAULT cutoff (fan branch, INA226 R100 max ~0.82A)
     uint16_t fan_open_min_ma     = 30;   // <30mA when fan ON -> fan open fault
     uint16_t purge_sec           = 300;  // 5 minutes post-print purge
     uint16_t hmi_timeout_ms      = 10000;// 10s manual-mode heartbeat timeout
